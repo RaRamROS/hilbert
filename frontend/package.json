@@ -1,0 +1,24 @@
+{
+  "name": "hilbert-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "test": "node --experimental-strip-types --test tests/latexMarkdown.test.ts",
+    "typecheck": "vue-tsc --noEmit",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173"
+  },
+  "dependencies": {
+    "katex": "^0.16.11",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.7",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vue-tsc": "^2.1.10"
+  }
+}

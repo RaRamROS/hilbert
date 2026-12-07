@@ -160,6 +160,7 @@ vite.config.ts.timestamp-*
 __pycache__/
 *.py[cod]
 *$py.class
+hilbert-backend/
 .venv/
 venv/
 ENV/

@@ -40,8 +40,8 @@ La fuente de verdad funcional y técnica es [`SPEC.md`](./SPEC.md). **Cualquier 
 
 ## 4. Estado Actual de las Fases
 
-- [x] **Fase 0**: Definición de `SPEC.md`, `CONTEXT.md` y `.gitignore` *(pendiente de revisión y commit manual)*.
-- [ ] **Fase 1**: Persistencia SQLite + deduplicación de demostraciones logradas + bóveda `AES-256-GCM`.
+- [x] **Fase 0**: Definición de `SPEC.md`, `CONTEXT.md` y `.gitignore`.
+- [x] **Fase 1**: Entorno aislado `hilbert-backend`, persistencia SQLite + deduplicación de demostraciones logradas + bóveda `AES-256-GCM` *(pendiente de revisión y commit manual)*.
 - [ ] **Fase 2**: Núcleo aislado `hilbert_agent/` + prompts tuneables + adaptadores Gemini / Claude / OpenAI / Local.
 - [ ] **Fase 3**: API FastAPI + flujo OAuth 2.0 PKCE loopback.
 - [ ] **Fase 4**: UI en Vue 3 (3 secciones) + renderizador Markdown/KaTeX + sugerencias matemáticas.

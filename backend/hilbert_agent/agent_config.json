@@ -1,0 +1,8 @@
+{
+  "pedagogical_level": "intermedio",
+  "context_temperature": 0.25,
+  "hint_temperature": 0.4,
+  "evaluation_temperature": 0.15,
+  "max_tokens": 2048,
+  "timeout_seconds": 60.0
+}

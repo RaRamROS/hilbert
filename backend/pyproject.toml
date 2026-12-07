@@ -24,6 +24,9 @@ dev = [
 where = ["."]
 include = ["app*", "hilbert_agent*"]
 
+[tool.setuptools.package-data]
+hilbert_agent = ["prompts/*.md", "agent_config.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

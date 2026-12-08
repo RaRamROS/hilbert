@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from hilbert_agent.open_problems import detect_known_open_problem
 from hilbert_agent.providers.base import LLMProvider, LLMRequest
 from hilbert_agent.schemas import (
     AgentTuningConfig,
@@ -20,8 +21,19 @@ from hilbert_agent.schemas import (
 DEFAULT_PROMPTS_DIR = Path(__file__).with_name("prompts")
 
 _TEMPLATE_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
-_FENCED_JSON_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
-_UNESCAPED_LATEX_BACKSLASH_RE = re.compile(r'\\(?!["\\/bfnrtu])')
+_THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
+_FENCED_BLOCK_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
+_TRAILING_COMMA_RE = re.compile(r",\s*([}\]])")
+_HEX4_RE = re.compile(r"^[0-9a-fA-F]{4}")
+_LATEX_N_CMD_RE = re.compile(
+    r"^(?:neq|notin|nabla|nu|neg|ni|nmid|nleq|ngeq|nsubseteq|nsupseteq|nless|ngtr)(?![a-zA-Z])"
+)
+_LATEX_T_CMD_RE = re.compile(
+    r"^(?:times|textbf|textit|textrm|text|tfrac|theta|tau|to|triangle|therefore)(?![a-zA-Z])"
+)
+_LATEX_R_CMD_RE = re.compile(
+    r"^(?:rightarrow|Rightarrow|rho|rfloor|rceil|rangle)(?![a-zA-Z])"
+)
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
@@ -42,17 +54,131 @@ def render_prompt_template(template: str, variables: dict[str, Any]) -> str:
     return _TEMPLATE_VAR_RE.sub(_replace, template)
 
 
+def repair_llm_json_text(source: str) -> str:
+    """Repara escapes de LaTeX (`\\sqrt`, `\\forall`, `\\neq`, `\\underline`), saltos de línea
+    literales dentro de strings y comas finales típicos de modelos locales como `qwen2.5:7b`,
+    sin corromper barras ya escapadas (`\\\\sqrt`).
+    """
+    out: list[str] = []
+    in_string = False
+    i = 0
+    n = len(source)
+
+    while i < n:
+        ch = source[i]
+
+        if not in_string:
+            out.append(ch)
+            if ch == '"':
+                in_string = True
+            i += 1
+            continue
+
+        # Dentro de un literal string JSON
+        if ch == '"':
+            in_string = False
+            out.append(ch)
+            i += 1
+            continue
+
+        if ch == "\n":
+            out.append("\\n")
+            i += 1
+            continue
+        if ch == "\r":
+            out.append("\\r")
+            i += 1
+            continue
+        if ch == "\t":
+            out.append("\\t")
+            i += 1
+            continue
+
+        if ch == "\\":
+            if i + 1 >= n:
+                out.append("\\\\")
+                i += 1
+                continue
+
+            nxt = source[i + 1]
+            after_backslash = source[i + 1 :]
+            rest = source[i + 2 :]
+
+            # 1. Par ya escapado correctamente (\\, \", \/) -> conservar intacto
+            if nxt in {'\\', '"', "/"}:
+                out.append("\\")
+                out.append(nxt)
+                i += 2
+                continue
+
+            # 2. Escape unicode \uXXXX vs comando LaTeX (\underline, \uparrow, \upsilon)
+            if nxt == "u":
+                if _HEX4_RE.match(rest):
+                    out.append("\\u")
+                    i += 2
+                else:
+                    out.append("\\\\")
+                    i += 1
+                continue
+
+            # 3. \b y \f seguidos de letras son comandos LaTeX (\forall, \frac, \mathbb, \beta, \binom)
+            if nxt in {"b", "f"}:
+                if rest and rest[0].isalpha():
+                    out.append("\\\\")
+                    i += 1
+                else:
+                    out.append("\\")
+                    out.append(nxt)
+                    i += 2
+                continue
+
+            # 4. \n, \r, \t: distinguir comandos LaTeX (\neq, \notin, \times, \text, \rightarrow) de escapes JSON
+            if nxt == "n" and _LATEX_N_CMD_RE.match(after_backslash):
+                out.append("\\\\")
+                i += 1
+                continue
+            if nxt == "t" and _LATEX_T_CMD_RE.match(after_backslash):
+                out.append("\\\\")
+                i += 1
+                continue
+            if nxt == "r" and _LATEX_R_CMD_RE.match(after_backslash):
+                out.append("\\\\")
+                i += 1
+                continue
+
+            if nxt in {"n", "r", "t"}:
+                out.append("\\")
+                out.append(nxt)
+                i += 2
+                continue
+
+            # 5. Cualquier otra barra simple (\sqrt, \in, \exists, \implies, \gcd, \{, \}) -> escapar a \\
+            out.append("\\\\")
+            i += 1
+            continue
+
+        out.append(ch)
+        i += 1
+
+    return _TRAILING_COMMA_RE.sub(r"\1", "".join(out))
+
+
 def extract_json_object(raw_text: str) -> dict[str, Any]:
-    """Extrae y decodifica un objeto JSON incluso si un modelo local añade bloques markdown."""
-    cleaned = raw_text.strip()
+    """Extrae y decodifica un objeto JSON incluso con bloques `<think>`, markdown o LaTeX sin escapar."""
+    cleaned = _THINK_BLOCK_RE.sub("", raw_text).strip()
     if not cleaned:
         raise AgentOutputParseError("El modelo devolvió una cadena vacía.")
 
-    candidates: list[str] = [cleaned]
+    candidates: list[str] = []
 
-    fenced = _FENCED_JSON_RE.search(cleaned)
-    if fenced:
-        candidates.insert(0, fenced.group(1).strip())
+    for match in _FENCED_BLOCK_RE.finditer(cleaned):
+        inner = match.group(1).strip()
+        b_start = inner.find("{")
+        b_end = inner.rfind("}")
+        if b_start != -1 and b_end > b_start:
+            sliced_inner = inner[b_start : b_end + 1]
+            if sliced_inner not in candidates:
+                candidates.append(sliced_inner)
 
     first_brace = cleaned.find("{")
     last_brace = cleaned.rfind("}")
@@ -61,9 +187,18 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
         if sliced not in candidates:
             candidates.append(sliced)
 
+    if cleaned.startswith("{") and cleaned not in candidates:
+        candidates.append(cleaned)
+
+    if not candidates:
+        preview = cleaned[:140].replace("\n", " ")
+        raise AgentOutputParseError(
+            f"El modelo no devolvió un objeto JSON '{{...}}'. Fragmento recibido: {preview!r}"
+        )
+
     last_error: Exception | None = None
     for candidate in candidates:
-        for attempt_text in (candidate, _UNESCAPED_LATEX_BACKSLASH_RE.sub(r"\\\\", candidate)):
+        for attempt_text in (candidate, repair_llm_json_text(candidate)):
             try:
                 parsed = json.loads(attempt_text)
                 if isinstance(parsed, dict):
@@ -111,36 +246,93 @@ class HilbertAgentEngine:
         temperature: float,
         schema: type[TModel],
     ) -> TModel:
+        sys_prompt = self._system_prompt()
         response = provider.complete(
             LLMRequest(
-                system_prompt=self._system_prompt(),
+                system_prompt=sys_prompt,
                 user_prompt=user_prompt,
                 temperature=temperature,
                 max_tokens=self._config.max_tokens,
                 expect_json=True,
             )
         )
-        payload = extract_json_object(response.content)
+
         try:
+            payload = extract_json_object(response.content)
             return schema.model_validate(payload)
-        except ValidationError as exc:
-            raise AgentOutputParseError(
-                f"La respuesta JSON del modelo no cumple el esquema {schema.__name__}: {exc}"
-            ) from exc
+        except (AgentOutputParseError, ValidationError) as first_err:
+            # Un único reintento correctivo para modelos locales de 7B cuando desvían el formato
+            repair_prompt = (
+                f"{user_prompt}\n\n"
+                "IMPORTANTE: Tu intento previo falló al validarse como JSON "
+                f"({first_err}). Responde AHORA únicamente con el objeto JSON válido "
+                "que empieza con `{` y termina con `}`, sin bloques ``` ni texto extra."
+            )
+            retry_resp = provider.complete(
+                LLMRequest(
+                    system_prompt=sys_prompt,
+                    user_prompt=repair_prompt,
+                    temperature=0.1,
+                    max_tokens=self._config.max_tokens,
+                    expect_json=True,
+                )
+            )
+            payload = extract_json_object(retry_resp.content)
+            try:
+                return schema.model_validate(payload)
+            except ValidationError as exc:
+                raise AgentOutputParseError(
+                    f"La respuesta JSON del modelo no cumple el esquema {schema.__name__}: {exc}"
+                ) from exc
 
     def build_context(self, provider: LLMProvider, *, objective: str) -> ContextPack:
-        """Genera el marco axiomático, definiciones y estrategias sugeridas para un objetivo."""
+        """Genera el marco axiomático, definiciones y clasificación epistémica para un objetivo."""
         cleaned_obj = objective.strip()
         if not cleaned_obj:
             raise ValueError("El objetivo no puede estar vacío.")
 
-        prompt = self._load_prompt("context_builder.md", {"objective": cleaned_obj})
-        return self._invoke_structured(
+        landmark = detect_known_open_problem(cleaned_obj)
+        epistemic_note = ""
+        if landmark is not None:
+            epistemic_note = (
+                f"\n\nNOTA VERIFICADA DEL SISTEMA: Este objetivo corresponde a "
+                f"'{landmark.name}' (estado: `{landmark.status}`). NO finjas que tiene una "
+                f"demostración escolar conocida; proporciona definiciones históricas/contextuales "
+                f"rigurosas y mantén `problem_status` en `{landmark.status}`."
+            )
+
+        prompt = self._load_prompt(
+            "context_builder.md",
+            {
+                "objective": cleaned_obj,
+                "epistemic_note": epistemic_note,
+            },
+        )
+        result = self._invoke_structured(
             provider,
             user_prompt=prompt,
             temperature=self._config.context_temperature,
             schema=ContextPack,
         )
+
+        # Garantiza que incluso con un modelo local 7B los problemas abiertos célebres queden bien marcados
+        if landmark is not None:
+            result = result.model_copy(
+                update={
+                    "problem_status": landmark.status,
+                    "difficulty_warning": landmark.warning_markdown,
+                    "accessible_alternative": (
+                        result.accessible_alternative.strip()
+                        or landmark.accessible_alternative
+                    ),
+                }
+            )
+            # Para conjeturas verificadas usamos siempre la alternativa curada si el modelo repitió el mismo problema
+            result = result.model_copy(
+                update={"accessible_alternative": landmark.accessible_alternative}
+            )
+
+        return result
 
     def generate_hint(
         self,

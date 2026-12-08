@@ -17,12 +17,12 @@ El estudiante solicita una pista (**Hint de nivel {{hint_level}} de 3**) para av
 - **Nivel 2 (Conexión axiomática o lema intermedio)**: Señala qué axioma, definición o igualdad conviene aplicar sobre el punto donde el estudiante se detuvo, dejando que él ejecute la deducción.
 - **Nivel 3 (Esqueleto formal del siguiente paso)**: Muestra la forma lógica del paso crítico que destraba la prueba con huecos deliberados para que el estudiante complete la justificación final. **Prohibido entregar la prueba cerrada de principio a fin.**
 
-## Esquema JSON requerido
+## Esquema JSON requerido (todos los campos son obligatorios, en especial `hint_markdown`)
 ```json
 {
   "level": {{hint_level}},
   "title": "string breve descriptivo",
-  "hint_markdown": "string en Markdown + LaTeX $...$",
+  "hint_markdown": "string OBLIGATORIO en Markdown + LaTeX $...$ con la explicación de la pista",
   "guiding_question": "pregunta socrática corta en Markdown + LaTeX"
 }
 ```

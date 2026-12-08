@@ -10,6 +10,11 @@ from hilbert_agent.engine import (
     extract_json_object,
     render_prompt_template,
 )
+from hilbert_agent.open_problems import (
+    EpistemicStatus,
+    OpenProblemMatch,
+    detect_known_open_problem,
+)
 from hilbert_agent.providers import (
     LLMProvider,
     LLMProviderError,
@@ -30,16 +35,19 @@ __all__ = [
     "AgentOutputParseError",
     "AgentTuningConfig",
     "ContextPack",
+    "EpistemicStatus",
     "HilbertAgentEngine",
     "HintResponse",
     "LLMProvider",
     "LLMProviderError",
     "LLMRequest",
     "LLMResponse",
+    "OpenProblemMatch",
     "ProofEvaluation",
     "ProviderConnectionSpec",
     "StepFeedback",
     "create_provider",
+    "detect_known_open_problem",
     "extract_json_object",
     "render_prompt_template",
 ]

@@ -23,7 +23,7 @@ class OpenAICompatibleProvider:
         api_key: str | None = None,
         oauth_access_token: str | None = None,
         base_url: str | None = None,
-        timeout_seconds: float = 60.0,
+        timeout_seconds: float = 120.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         if provider_id not in {"openai", "local"}:
@@ -67,15 +67,29 @@ class OpenAICompatibleProvider:
                 {"role": "user", "content": request.user_prompt},
             ],
         }
-        # OpenAI soporta json_object nativamente; en servidores locales se omite para máxima compatibilidad
-        if request.expect_json and self._provider_id == "openai":
+        # Activa muestreo JSON estructurado tanto en OpenAI como en Ollama / vLLM.
+        # Si un servidor local antiguo rechaza `response_format` con HTTP 400, se reintenta sin él.
+        if request.expect_json:
             payload["response_format"] = {"type": "json_object"}
 
         try:
             with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
                 response = client.post(url, headers=headers, json=payload)
+                if (
+                    response.status_code == 400
+                    and self._provider_id == "local"
+                    and "response_format" in payload
+                ):
+                    fallback_payload = {
+                        k: v for k, v in payload.items() if k != "response_format"
+                    }
+                    response = client.post(url, headers=headers, json=fallback_payload)
         except httpx.HTTPError as exc:
-            label = "OpenAI" if self._provider_id == "openai" else f"el servidor local ({self._base_url})"
+            label = (
+                "OpenAI"
+                if self._provider_id == "openai"
+                else f"el servidor local ({self._base_url})"
+            )
             raise LLMProviderError(
                 f"No fue posible conectar con {label} ({type(exc).__name__}).",
                 provider_id=self._provider_id,

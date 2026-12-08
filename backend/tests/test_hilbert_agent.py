@@ -49,20 +49,28 @@ def test_architectural_isolation_no_web_or_db_imports() -> None:
 
 
 def test_extract_json_handles_markdown_fences_and_latex_backslashes() -> None:
-    raw_local_output = """Claro, aquí tienes la respuesta:
-```json
-{
-  "canonical_title": "Irracionalidad de \\sqrt{2}",
-  "domain": "Teoría de Números",
-  "axioms": ["Si p^2 es par entonces p \\in 2\\mathbb{Z}"]
-}
-```
-"""
-    # Simulamos también una barra simple `\sqrt` no escapada típica de modelos locales pequeños
-    raw_unescaped = raw_local_output.replace("\\\\sqrt{2}", "\\sqrt{2}").replace("\\\\in", "\\in")
-    parsed = extract_json_object(raw_unescaped)
+    # Mezcla deliberada de barras dobles válidas (`\\sqrt{2}`) con barras simples (`\in`, `\forall`,
+    # `\frac`, `\neq`, `\times`, `\rightarrow`, `\underline`), bloque <think> y coma final:
+    # exactamente el caso real de qwen2.5:7b en Ollama que antes causaba `Expecting value: line 1 column 1`
+    raw_qwen_output = (
+        "<think>Razonando sobre la irracionalidad...</think>\n"
+        "Claro, aquí tienes la respuesta:\n"
+        "```json\n"
+        "{\n"
+        '  "canonical_title": "Irracionalidad de \\\\sqrt{2}",\n'
+        '  "domain": "Teoría de Números",\n'
+        '  "axioms": [\n'
+        '    "\\forall p, q \\in \\mathbb{Z}, q \\neq 0 \\rightarrow \\frac{p}{q} \\times 1 = \\underline{x}",\n'
+        "  ]\n"
+        "}\n"
+        "```\n"
+    )
+    parsed = extract_json_object(raw_qwen_output)
     assert parsed["domain"] == "Teoría de Números"
-    assert "\\sqrt{2}" in parsed["canonical_title"]
+    assert parsed["canonical_title"] == "Irracionalidad de \\sqrt{2}"
+    axiom = parsed["axioms"][0]
+    for expected_cmd in ("\\forall", "\\in", "\\mathbb{Z}", "\\neq", "\\rightarrow", "\\frac{p}{q}", "\\times", "\\underline{x}"):
+        assert expected_cmd in axiom
 
 
 def test_gemini_adapter_supports_api_key_header_and_oauth_bearer() -> None:
@@ -176,7 +184,7 @@ def test_openai_and_local_ollama_adapters() -> None:
     assert seen_payloads[0][1].get("response_format") == {"type": "json_object"}
     assert seen_payloads[0][2]["authorization"] == "Bearer sk-openai-123"
 
-    # Modelo local (Ollama) sin API key ni response_format forzado
+    # Modelo local (Ollama) envía response_format json_object para forzar salida JSON en qwen2.5:7b
     local_prov = create_provider(
         ProviderConnectionSpec(
             provider_id="local",
@@ -188,7 +196,33 @@ def test_openai_and_local_ollama_adapters() -> None:
     local_prov.complete(LLMRequest(system_prompt="s", user_prompt="u"))
     assert seen_payloads[1][0] == "http://127.0.0.1:11434/v1/chat/completions"
     assert "authorization" not in seen_payloads[1][2]
-    assert "response_format" not in seen_payloads[1][1]
+    assert seen_payloads[1][1].get("response_format") == {"type": "json_object"}
+
+    # Si un servidor local antiguo rechaza response_format con HTTP 400, reintenta automáticamente sin él
+    attempts = 0
+
+    def legacy_local_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        body = json.loads(request.content.decode("utf-8"))
+        if "response_format" in body:
+            return httpx.Response(400, json={"error": "response_format unsupported"})
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"ok": true}'}}]},
+        )
+
+    legacy_prov = create_provider(
+        ProviderConnectionSpec(
+            provider_id="local",
+            model="legacy-gguf",
+            base_url="http://127.0.0.1:8080/v1",
+        ),
+        transport=httpx.MockTransport(legacy_local_handler),
+    )
+    res_legacy = legacy_prov.complete(LLMRequest(system_prompt="s", user_prompt="u"))
+    assert res_legacy.content == '{"ok": true}'
+    assert attempts == 2
 
 
 class _FakeProvider:
@@ -291,3 +325,83 @@ def test_engine_context_hints_and_proof_evaluation() -> None:
     )
     assert evaluation.status == "validated"
     assert evaluation.step_feedback[0].verdict == "valid"
+
+
+def test_engine_self_repairs_when_7b_model_returns_prose_first() -> None:
+    """Si un modelo 7B responde en prosa en el primer intento, el motor reintenta y recupera el JSON."""
+
+    class _FlakyLocalProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        @property
+        def provider_id(self) -> str:
+            return "local"
+
+        @property
+        def model(self) -> str:
+            return "qwen2.5:7b"
+
+        def complete(self, request: LLMRequest) -> LLMResponse:
+            self.calls += 1
+            if self.calls == 1:
+                return LLMResponse(
+                    content="Para demostrar que raíz de 2 es irracional usa contradicción.",
+                    provider_id="local",
+                    model="qwen2.5:7b",
+                )
+            return LLMResponse(
+                content='{"canonical_title": "Irracionalidad de \\\\sqrt{2}", "domain": "Teoría de Números", "axioms": ["Paridad"]}',
+                provider_id="local",
+                model="qwen2.5:7b",
+            )
+
+    flaky = _FlakyLocalProvider()
+    engine = HilbertAgentEngine()
+    ctx = engine.build_context(flaky, objective="Demostrar que raíz de 2 es irracional")
+    assert flaky.calls == 2
+    assert ctx.domain == "Teoría de Números"
+
+
+def test_open_problem_detection_riemann_and_7b_hint_schema_aliases() -> None:
+    """Detecta la Hipótesis de Riemann incluso si un modelo 7B dice 'provable', y tolera HintResponse sin hint_markdown."""
+    engine = HilbertAgentEngine()
+
+    naive_7b = _FakeProvider(
+        {
+            "canonical_title": "Ceros no triviales de la función zeta de Riemann",
+            "domain": "Análisis Complejo",
+            "problem_status": "provable",
+            "axioms": ["Serie de Dirichlet $\\zeta(s) = \\sum_{n=1}^\\infty n^{-s}$"],
+        }
+    )
+    riemann_ctx = engine.build_context(
+        naive_7b,
+        objective="Demostrar que los ceros no triviales de la función z de riemann están todos sobre una recta",
+    )
+    assert riemann_ctx.problem_status == "open_problem"
+    assert "Hipótesis de Riemann" in riemann_ctx.difficulty_warning
+    assert "serie armónica" in riemann_ctx.accessible_alternative
+
+    # Caso real qwen2.5:7b: omite `hint_markdown` y solo envía `level`, `title` y `guiding_question` (o `hint`)
+    hint_only_question = HintResponse.model_validate(
+        {
+            "level": 1,
+            "title": "Considera la banda crítica",
+            "guiding_question": "¿Qué implicaciones matemáticas eso tendría?",
+        }
+    )
+    assert hint_only_question.hint_markdown == "¿Qué implicaciones matemáticas eso tendría?"
+
+    hint_with_alias = HintResponse.model_validate(
+        {
+            "level": 2,
+            "title": "Producto de Euler",
+            "pista": "Relaciona $\\zeta(s)$ con el producto sobre números primos.",
+            "pregunta": "¿Dónde converge absolutamente ese producto?",
+        }
+    )
+    assert "producto sobre números primos" in hint_with_alias.hint_markdown
+    assert hint_with_alias.guiding_question == "¿Dónde converge absolutamente ese producto?"
+
+

@@ -44,7 +44,7 @@ La fuente de verdad funcional y técnica es [`SPEC.md`](./SPEC.md). **Cualquier 
 - [x] **Fase 1**: Entorno aislado `hilbert-backend`, persistencia SQLite + deduplicación de demostraciones logradas + bóveda `AES-256-GCM`.
 - [x] **Fase 2**: Núcleo aislado `hilbert_agent/` + prompts tuneables + adaptadores Gemini / Claude / OpenAI / Local.
 - [x] **Fase 3**: API FastAPI + flujo OAuth 2.0 PKCE loopback.
-- [x] **Fase 4**: UI en Vue 3 (3 secciones) + renderizador Markdown/KaTeX + sugerencias matemáticas *(pendiente de revisión y commit manual)*.
-- [ ] **Fase 5**: Integración E2E, experiencia de reutilización de demostraciones logradas y guía de arranque en `README.md`.
+- [x] **Fase 4**: UI en Vue 3 (3 secciones) + renderizador Markdown/KaTeX + sugerencias matemáticas.
+- [x] **Fase 5**: Integración E2E, borradores, experiencia de reutilización de demostraciones logradas, scripts unificados y guía en `README.md` *(pendiente de revisión y commit manual)*.
 
 *(Actualizar este checklist en cada fase completada para mantener orientados a futuros colaboradores).*

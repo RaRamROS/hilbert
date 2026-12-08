@@ -141,4 +141,14 @@ export const hilbertApi = {
       body: JSON.stringify(payload),
     })
   },
+
+  saveDraft(
+    theoremId: number,
+    proofMarkdown: string,
+  ): Promise<{ attempt: AttemptRecord }> {
+    return requestJson(`/api/theorems/${theoremId}/draft`, {
+      method: 'POST',
+      body: JSON.stringify({ proof_markdown: proofMarkdown }),
+    })
+  },
 }

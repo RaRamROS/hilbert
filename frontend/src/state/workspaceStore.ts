@@ -25,6 +25,7 @@ const state = reactive({
   objectiveInput: '',
   lookupResult: null as LookupResponse | null,
   solvedHistory: [] as TheoremRecord[],
+  inProgressHistory: [] as TheoremRecord[],
 
   activeTheorem: null as TheoremRecord | null,
   contextCached: false,
@@ -33,11 +34,13 @@ const state = reactive({
   latestEvaluation: null as ProofEvaluation | null,
   validatedAttempt: null as AttemptRecord | null,
   viewingValidatedBanner: false,
+  draftSavedFeedback: '' as string,
 
   loadingProviders: false,
   loadingContext: false,
   loadingHint: false,
   loadingEvaluation: false,
+  savingDraft: false,
   errorMessage: '' as string,
 })
 
@@ -86,8 +89,9 @@ export function useWorkspaceStore() {
 
   async function refreshSolvedHistory(): Promise<void> {
     try {
-      const { theorems } = await hilbertApi.listTheorems(true)
-      state.solvedHistory = theorems
+      const { theorems } = await hilbertApi.listTheorems(false)
+      state.solvedHistory = theorems.filter((t) => t.is_solved)
+      state.inProgressHistory = theorems.filter((t) => !t.is_solved)
     } catch {
       // Silencioso al inicio si aún no hay conexión
     }
@@ -132,10 +136,21 @@ export function useWorkspaceStore() {
       state.hints = res.hints
       state.validatedAttempt = res.validated_attempt
       state.latestEvaluation = null
+      state.draftSavedFeedback = ''
       state.viewingValidatedBanner = Boolean(res.theorem.is_solved && res.validated_attempt)
-      // Si no es un teorema ya resuelto o el borrador estaba vacío, mantener limpio para redactar
       if (!refresh) {
+        if (res.validated_attempt) {
+          state.proofDraft = res.validated_attempt.proof_markdown
+          if (res.validated_attempt.evaluation?.status) {
+            state.latestEvaluation = res.validated_attempt.evaluation as ProofEvaluation
+          }
+        } else if (res.latest_attempt?.proof_markdown) {
+          state.proofDraft = res.latest_attempt.proof_markdown
+        } else {
+          state.proofDraft = ''
+        }
         state.lookupResult = await hilbertApi.lookupTheorem(trimmed)
+        await refreshSolvedHistory()
       }
     } catch (err) {
       state.errorMessage =
@@ -242,6 +257,25 @@ export function useWorkspaceStore() {
     }
   }
 
+  async function saveCurrentDraft(): Promise<void> {
+    if (!state.activeTheorem) return
+    state.savingDraft = true
+    state.draftSavedFeedback = ''
+    try {
+      await hilbertApi.saveDraft(state.activeTheorem.id, state.proofDraft)
+      state.draftSavedFeedback = 'Borrador guardado en SQLite'
+      await refreshSolvedHistory()
+      setTimeout(() => {
+        state.draftSavedFeedback = ''
+      }, 2800)
+    } catch (err) {
+      state.errorMessage =
+        err instanceof Error ? err.message : 'No se pudo guardar el borrador.'
+    } finally {
+      state.savingDraft = false
+    }
+  }
+
   return {
     state,
     activeProvider,
@@ -257,5 +291,6 @@ export function useWorkspaceStore() {
     startFreshPracticeAttempt,
     requestNextHint,
     evaluateCurrentProof,
+    saveCurrentDraft,
   }
 }

@@ -39,19 +39,45 @@ function onSelectSolvedHistory(event: Event) {
         <h2 id="objective-heading">Objetivo de la Demostración</h2>
       </div>
 
-      <div v-if="store.state.solvedHistory.length > 0" class="history-picker">
-        <label for="solved-history-select" class="sr-only">Demostraciones ya logradas</label>
+      <div
+        v-if="
+          store.state.solvedHistory.length > 0 || store.state.inProgressHistory.length > 0
+        "
+        class="history-picker"
+      >
+        <label for="solved-history-select" class="sr-only">Historial local de objetivos</label>
         <select id="solved-history-select" @change="onSelectSolvedHistory">
           <option value="">
-            📚 Demostraciones logradas ({{ store.state.solvedHistory.length }})
+            📚 Historial local ({{ store.state.solvedHistory.length }} logradas{{
+              store.state.inProgressHistory.length > 0
+                ? ` · ${store.state.inProgressHistory.length} en curso`
+                : ''
+            }})
           </option>
-          <option
-            v-for="item in store.state.solvedHistory"
-            :key="item.id"
-            :value="item.id"
+          <optgroup
+            v-if="store.state.solvedHistory.length > 0"
+            label="Demostraciones logradas"
           >
-            ✓ {{ item.raw_objective }}
-          </option>
+            <option
+              v-for="item in store.state.solvedHistory"
+              :key="`s-${item.id}`"
+              :value="item.id"
+            >
+              ✓ {{ item.raw_objective }}
+            </option>
+          </optgroup>
+          <optgroup
+            v-if="store.state.inProgressHistory.length > 0"
+            label="En progreso / borradores"
+          >
+            <option
+              v-for="item in store.state.inProgressHistory"
+              :key="`p-${item.id}`"
+              :value="item.id"
+            >
+              ⏳ {{ item.raw_objective }}
+            </option>
+          </optgroup>
         </select>
       </div>
     </div>

@@ -1,6 +1,6 @@
 # SPEC — Hilbert: Agente Instructor de Demostraciones Matemáticas (Fase 1 - Local)
 
-- **Estado**: Borrador v1.0 (Pendiente de aprobación para iniciar Fase 1)
+- **Estado**: Implementado v1.0 (Fases 0 a 5 completadas)
 - **Metodología**: Spec-Driven Development (SDD) con commits atómicos manuales
 - **Stack**: Python 3.13 (`FastAPI`, `sqlite3`, `httpx`, `cryptography`) + Vue 3 (`Vite`, `KaTeX`, CSS nativo)
 
@@ -216,6 +216,7 @@ Archivo local fuera del árbol versionado (por defecto `~/.local/share/hilbert/h
 - `GET /api/theorems/lookup?objective=...` -> Verifica si el objetivo ya fue demostrado o tiene contexto guardado.
 - `POST /api/theorems/context` -> Crea/recupera el teorema y solicita a `hilbert_agent` el `ContextPack` (axiomas y definiciones).
 - `POST /api/theorems/{id}/hints` -> Solicita el siguiente nivel de *hint* al agente y lo registra en `hints_history`.
+- `POST /api/theorems/{id}/draft` -> Guarda un borrador intermedio (`status = 'draft'`) en SQLite sin consumir llamadas al LLM.
 - `POST /api/theorems/{id}/evaluate` -> Envía el borrador Markdown+LaTeX a `hilbert_agent.evaluate_proof`, guarda el intento y, si resulta `validated`, marca `theorems.is_solved = 1`.
 
 ---

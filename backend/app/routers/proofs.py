@@ -42,6 +42,10 @@ class EvaluateProofRequest(BaseModel):
     proof_markdown: str = Field(min_length=3, max_length=40000)
 
 
+class SaveDraftRequest(BaseModel):
+    proof_markdown: str = Field(default="", max_length=40000)
+
+
 @router.get("/api/theorems")
 def list_theorems(
     only_solved: bool = Query(default=False),
@@ -109,12 +113,14 @@ def build_or_reuse_context(
     ))
     if has_cached_context and not payload.refresh:
         validated = container.theorems.get_validated_attempt(theorem.id)
+        attempts = container.theorems.list_attempts(theorem.id)
         hints = container.theorems.list_hints(theorem.id)
         return {
             "theorem": asdict(theorem),
             "cached": True,
             "hints": [asdict(h) for h in hints],
             "validated_attempt": asdict(validated) if validated else None,
+            "latest_attempt": asdict(attempts[0]) if attempts else None,
         }
 
     provider = container.resolve_llm_provider(
@@ -138,13 +144,35 @@ def build_or_reuse_context(
         context=context_pack.model_dump(),
     )
     validated = container.theorems.get_validated_attempt(updated.id)
+    attempts = container.theorems.list_attempts(updated.id)
     hints = container.theorems.list_hints(updated.id)
     return {
         "theorem": asdict(updated),
         "cached": False,
         "hints": [asdict(h) for h in hints],
         "validated_attempt": asdict(validated) if validated else None,
+        "latest_attempt": asdict(attempts[0]) if attempts else None,
     }
+
+
+@router.post("/api/theorems/{theorem_id}/draft")
+def save_proof_draft(
+    theorem_id: int,
+    payload: SaveDraftRequest,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    theorem = container.theorems.get_by_id(theorem_id)
+    if theorem is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No existe el objetivo con id={theorem_id}.",
+        )
+    attempt = container.theorems.record_attempt(
+        theorem_id,
+        proof_markdown=payload.proof_markdown,
+        status="draft",
+    )
+    return {"attempt": asdict(attempt)}
 
 
 @router.post("/api/theorems/{theorem_id}/hints")

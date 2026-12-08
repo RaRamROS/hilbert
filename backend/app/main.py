@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.config import AppSettings
 from app.dependencies import AppContainer
@@ -50,6 +54,16 @@ def create_app(
 
     application.include_router(providers.router)
     application.include_router(proofs.router)
+
+    if os.environ.get("HILBERT_SERVE_STATIC") == "1":
+        frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+        if (frontend_dist / "index.html").is_file():
+            application.mount(
+                "/",
+                StaticFiles(directory=str(frontend_dist), html=True),
+                name="frontend",
+            )
+
     return application
 
 

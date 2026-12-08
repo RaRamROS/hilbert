@@ -89,4 +89,5 @@ export interface ContextResponse {
   cached: boolean
   hints: HintRecord[]
   validated_attempt: AttemptRecord | null
+  latest_attempt?: AttemptRecord | null
 }

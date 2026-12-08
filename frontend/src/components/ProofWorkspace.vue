@@ -94,6 +94,40 @@ function stepBadgeMeta(verdict: StepVerdict): { label: string; cssClass: string 
       </div>
     </div>
 
+    <!-- Banner de Modo Estudio cuando el teorema ya fue demostrado con éxito -->
+    <div
+      v-if="store.state.viewingValidatedBanner && store.state.validatedAttempt"
+      class="study-mode-banner"
+      role="status"
+    >
+      <div>
+        <strong>🎓 Modo Estudio — Demostración ya validada</strong>
+        <span class="study-meta">
+          {{
+            store.state.validatedAttempt.model
+              ? `Validada con ${store.state.validatedAttempt.model}. `
+              : ''
+          }}Puedes revisar tu prueba lograda o limpiar el lienzo para ensayar otra técnica.
+        </span>
+      </div>
+      <div class="study-actions">
+        <button
+          type="button"
+          class="btn btn-secondary btn-xs"
+          @click="store.loadValidatedAttemptIntoEditor()"
+        >
+          Restaurar prueba validada
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-xs"
+          @click="store.startFreshPracticeAttempt()"
+        >
+          Practicar nuevo enfoque
+        </button>
+      </div>
+    </div>
+
     <!-- Barra de sugerencias Markdown + LaTeX -->
     <div class="snippets-toolbar" aria-label="Sugerencias de símbolos y estructuras LaTeX">
       <span class="toolbar-label">Sugerencias LaTeX:</span>
@@ -157,6 +191,18 @@ function stepBadgeMeta(verdict: StepVerdict): { label: string; cssClass: string 
       </div>
 
       <div class="action-buttons">
+        <span v-if="store.state.draftSavedFeedback" class="draft-saved-tag">
+          ✓ {{ store.state.draftSavedFeedback }}
+        </span>
+        <button
+          v-if="store.state.activeTheorem"
+          type="button"
+          class="btn btn-ghost"
+          :disabled="store.state.savingDraft"
+          @click="store.saveCurrentDraft()"
+        >
+          {{ store.state.savingDraft ? 'Guardando...' : 'Guardar borrador' }}
+        </button>
         <button
           v-if="store.state.validatedAttempt && !store.state.proofDraft"
           type="button"
